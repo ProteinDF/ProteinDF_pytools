@@ -2,7 +2,6 @@
 # -*- coding: utf-8 -*-
 
 import importlib.util
-import json
 import yaml
 import os
 import sys
@@ -591,75 +590,8 @@ class TestPlotScripts(unittest.TestCase):
             self.assertTrue(issubclass(w[-1].category, UserWarning))
             self.assertIn("molecule/xyzc not found", str(w[-1].message))
 
-    def test_plot_pop_json_cli(self):
-        """pdf-plot-pop.py --json generates json directly and PNG without pop.mulliken.txt."""
-        h5_path = os.path.join(self.tmpdir.name, "pdfresults.h5")
-        out_png = os.path.join(self.tmpdir.name, "pop.png")
-        out_json = os.path.join(self.tmpdir.name, "pop.json")
-
-        p = PdfParam_H5()
-        p.open(h5_path)
-        p.method = "rks"
-        p.iterations = 2
-        p.num_of_atoms = 3
-        p.num_of_AOs = 6
-        p.num_of_MOs = 6
-
-        mol = bridge.AtomGroup()
-        mol.set_atom(
-            "0", bridge.Atom(symbol="C", position=bridge.Position(0.0, 0.0, 0.0), charge=6.0, name="C1")
-        )
-        mol.set_atom(
-            "1", bridge.Atom(symbol="H", position=bridge.Position(0.0, 0.0, 1.0), charge=1.0, name="H1")
-        )
-        mol.set_atom(
-            "2", bridge.Atom(symbol="X", position=bridge.Position(0.0, 0.0, 2.0), charge=0.0, name="X1")
-        )
-        p.molecule = mol
-        p.save_model()
-        p.save_TEs(Vector([-100.0, -100.5]))
-
-        pop1 = Vector([0.1, -0.1, 0.0])
-        pop2 = Vector([0.3, -0.25, 0.05])
-        p._write_vector(p._h5root, p._get_h5path_pop_mulliken_atom("rks", 1), pop1)
-        p._write_vector(p._h5root, p._get_h5path_pop_mulliken_atom("rks", 2), pop2)
-        p._close()
-
-        mod = _load_script("pdf-plot-pop.py")
-        sys.argv = ["pdf-plot-pop.py", "--h5", h5_path, "--json", out_json, "-o", out_png]
-        mod.main()
-
-        # JSON and PNG should exist
-        self.assertTrue(os.path.exists(out_json))
-        self.assertTrue(os.path.exists(out_png))
-        self.assertGreater(os.path.getsize(out_json), 0)
-        self.assertGreater(os.path.getsize(out_png), 0)
-
-        # pop.mulliken.txt must NOT exist when --json is specified
-        self.assertFalse(os.path.exists(os.path.join(self.tmpdir.name, "pop.mulliken.txt")))
-
-        # Check JSON contents
-        with open(out_json, "r", encoding="utf-8") as f:
-            data = json.load(f)
-
-        self.assertEqual(data["schema"], "pdf-plot/1")
-        self.assertEqual(data["kind"], "scatter")
-        self.assertEqual(data["source"]["iteration"], 2)
-        self.assertEqual(data["source"]["reference_iteration"], 1)
-        self.assertEqual(data["axes"]["y"]["label"], "Mulliken charge difference (iteration 2 \u2212 iteration 1)")
-
-        expected_elements = ["C", "H", "X"]
-        for i, atom in enumerate(data["atoms"]):
-            self.assertEqual(atom["index"], i + 1)
-            self.assertEqual(atom["element"], expected_elements[i])
-
-        points = data["series"][0]["points"]
-        for i, pt in enumerate(points):
-            expected_diff = pop2[i] - pop1[i]
-            self.assertAlmostEqual(pt["y"], expected_diff, places=7)
-
-    def test_save_pop_diff_yaml_matches_json(self):
-        """save_pop_diff_yaml output matches JSON dict on safe_load, preserves 'No', and formats 1 pt/line."""
+    def test_save_pop_diff_yaml_roundtrip(self):
+        """save_pop_diff_yaml round-trips plot_data, preserves 'No', and formats 1 pt/line."""
         mod = _load_script("pdf-plot-pop.py")
         h5_path = "results.h5"
         elements = ["C", "No", "O"]
@@ -676,20 +608,16 @@ class TestPlotScripts(unittest.TestCase):
             reference_iteration=1,
         )
 
-        json_path = os.path.join(self.tmpdir.name, "pop_test.json")
         yaml_path = os.path.join(self.tmpdir.name, "pop_test.yaml")
 
-        mod.save_pop_diff_json(plot_data, json_path)
         mod.save_pop_diff_yaml(plot_data, yaml_path)
 
-        with open(json_path, "r", encoding="utf-8") as f:
-            data_json = json.load(f)
         with open(yaml_path, "r", encoding="utf-8") as f:
             yaml_content = f.read()
             data_yaml = yaml.safe_load(yaml_content)
 
-        # 1. Matches JSON dict
-        self.assertEqual(data_yaml, data_json)
+        # 1. Matches original plot_data dict
+        self.assertEqual(data_yaml, plot_data)
 
         # 2. 'No' element preserved as str
         no_atom = next(a for a in data_yaml["atoms"] if a["index"] == 2)
@@ -757,62 +685,8 @@ class TestPlotScripts(unittest.TestCase):
         self.assertEqual(data["atoms"][1]["element"], "No")
         self.assertIsInstance(data["atoms"][1]["element"], str)
 
-    def test_plot_pop_json_and_yaml_cli(self):
-        """pdf-plot-pop.py supports specifying both --json and --yaml simultaneously."""
-        h5_path = os.path.join(self.tmpdir.name, "pdfresults_both.h5")
-        out_png = os.path.join(self.tmpdir.name, "pop_both.png")
-        out_json = os.path.join(self.tmpdir.name, "pop_both.json")
-        out_yaml = os.path.join(self.tmpdir.name, "pop_both.yaml")
-
-        p = PdfParam_H5()
-        p.open(h5_path)
-        p.method = "rks"
-        p.iterations = 2
-        p.num_of_atoms = 1
-        p.num_of_AOs = 2
-        p.num_of_MOs = 2
-
-        mol = bridge.AtomGroup()
-        mol.set_atom(
-            "0", bridge.Atom(symbol="C", position=bridge.Position(0.0, 0.0, 0.0), charge=6.0, name="C1")
-        )
-        p.molecule = mol
-        p.save_model()
-        p.save_TEs(Vector([-100.0, -100.5]))
-
-        pop1 = Vector([0.1])
-        pop2 = Vector([0.3])
-        p._write_vector(p._h5root, p._get_h5path_pop_mulliken_atom("rks", 1), pop1)
-        p._write_vector(p._h5root, p._get_h5path_pop_mulliken_atom("rks", 2), pop2)
-        p._close()
-
-        mod = _load_script("pdf-plot-pop.py")
-        sys.argv = [
-            "pdf-plot-pop.py",
-            "--h5",
-            h5_path,
-            "--json",
-            out_json,
-            "--yaml",
-            out_yaml,
-            "-o",
-            out_png,
-        ]
-        mod.main()
-
-        self.assertTrue(os.path.exists(out_json))
-        self.assertTrue(os.path.exists(out_yaml))
-        self.assertTrue(os.path.exists(out_png))
-
-        with open(out_json, "r", encoding="utf-8") as f:
-            data_json = json.load(f)
-        with open(out_yaml, "r", encoding="utf-8") as f:
-            data_yaml = yaml.safe_load(f)
-
-        self.assertEqual(data_yaml, data_json)
-
     def test_plot_pop_default_creates_txt(self):
-        """pdf-plot-pop.py without --json still creates pop.mulliken.txt and pop.png."""
+        """pdf-plot-pop.py without --yaml still creates pop.mulliken.txt and pop.png."""
         h5_path = os.path.join(self.tmpdir.name, "pdfresults.h5")
         out_png = os.path.join(self.tmpdir.name, "pop.png")
 
