@@ -899,11 +899,26 @@ class TestPdfParamH5(unittest.TestCase):
             self.assertTrue(np.allclose(h5["pop/mulliken/rks_2"][:], [0.2]))
 
     def test_save_standard_unconverged(self):
-        """Verify save_standard does not archive Mulliken pop when unconverged."""
+        """Verify save_standard archives previous-iteration Mulliken pop when unconverged."""
         p = self._setup_synthetic_param(iterations=2, scf_converged=False)
-        with mock.patch("proteindf_tools.poputils.subprocess.run") as mock_run:
+        dummy_output = (
+            " Gross atom population\n"
+            "  index Atom    gross         net\n"
+            "      0   O       7.800000     0.200000\n"
+        )
+
+        def fake_subprocess_run(cmd, capture_output=True, text=True):
+            p_loaded = SymmetricMatrix()
+            self.assertTrue(p_loaded.load(cmd[cmd.index("-P") + 1]))
+            expected_p1 = np.array([[1.2, 0.0], [0.3, 0.8]], dtype=float)
+            self.assertTrue(np.allclose(p_loaded.data, expected_p1))
+            return mock.Mock(returncode=0, stdout=dummy_output, stderr="")
+
+        with mock.patch(
+            "proteindf_tools.poputils.subprocess.run", side_effect=fake_subprocess_run
+        ) as mock_run:
             p.save_standard("rks", self.h5_path)
-            mock_run.assert_not_called()
+            self.assertEqual(mock_run.call_count, 1)
 
         with h5py.File(self.h5_path, "r") as h5:
             # Model preserved
@@ -913,9 +928,9 @@ class TestPdfParamH5(unittest.TestCase):
             self.assertIn("s", h5)
             self.assertIn("C/rks_1", h5)
             self.assertIn("C/rks_2", h5)
-            # Mulliken: not saved when unconverged
-            self.assertNotIn("pop", h5)
-            self.assertNotIn("pop/mulliken/rks_1", h5)
+            # Mulliken: previous iteration (1) saved when unconverged
+            self.assertIn("pop/mulliken/rks_1", h5)
+            self.assertTrue(np.allclose(h5["pop/mulliken/rks_1"][:], [0.2]))
             self.assertNotIn("pop/mulliken/rks_2", h5)
 
     def test_save_full_and_save_debug_same_as_save_standard(self):
