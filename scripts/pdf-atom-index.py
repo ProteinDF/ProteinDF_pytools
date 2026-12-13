@@ -5,15 +5,16 @@ import argparse
 
 import proteindf_bridge as bridge
 import proteindf_tools as pdf
+from proteindf_tools.pdfparam_object import PdfParamObject
 
-def find_atom_index(pdfparam, atomgroup):
+def find_atom_index(molecule, atomgroup):
     answer = set()
     for subgrp_key, subgrp in atomgroup.groups():
-        subgrp_atoms = find_atom_index(pdfparam, subgrp)
+        subgrp_atoms = find_atom_index(molecule, subgrp)
         answer = answer | subgrp_atoms
     for atom_key, atom in atomgroup.atoms():
-        index = pdfparam.find_atom_index(atom)
-        answer.add(index)
+        index, found = PdfParamObject._find_atom_index(molecule, atom)
+        answer.add(index if found else -1)
 
     return answer
 
@@ -26,11 +27,14 @@ def main():
                         help='find atom list')
 
     group = parser.add_mutually_exclusive_group(required=True)
-    group.add_argument('-d', '--db',
-                       nargs='?',
-                       action='store',
-                       const='pdfresults.db',
-                       help='ProteinDF results file')
+    group.add_argument(
+        "-d",
+        "--db",
+        nargs="?",
+        action="store",
+        const="pdfresults.h5",
+        help="ProteinDF results file (.h5 は HDF5、それ以外は SQLite(従来))",
+    )
     group.add_argument('-p', '--param',
                        nargs='?',
                        action='store',
@@ -53,7 +57,7 @@ def main():
     verbose = args.verbose
 
     if args.db:
-        entry = pdf.PdfArchive(args.db)
+        entry = pdf.open_archive(args.db)
         atomgroup = entry.get_molecule()
     elif args.param:
         pdfparam = pdf.load_pdfparam(args.param)
@@ -66,7 +70,7 @@ def main():
 
     output_data = []
     for subgrp_key, subgrp in find_atoms.groups():
-        index_list = list(find_atom_index(pdfparam, subgrp))
+        index_list = list(find_atom_index(atomgroup, subgrp))
         output_data.append(index_list)
     if len(output_path) > 0:
         bridge.save_msgpack(output_data, output_path)

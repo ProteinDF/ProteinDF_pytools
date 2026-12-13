@@ -128,11 +128,14 @@ def main():
     parser = argparse.ArgumentParser(description='calculate RESP charge')
 
     group = parser.add_mutually_exclusive_group(required=True)
-    group.add_argument('-d', '--db',
-                       nargs='?',
-                       action='store',
-                       const='pdfresults.db',
-                       help='ProteinDF results file')
+    group.add_argument(
+        "-d",
+        "--db",
+        nargs="?",
+        action="store",
+        const="pdfresults.h5",
+        help="ProteinDF results file (.h5 は HDF5、それ以外は SQLite(従来))",
+    )
     group.add_argument('-p', '--param',
                        nargs='?',
                        action='store',
@@ -220,7 +223,11 @@ def main():
 
     atomlist = []
     if args.db:
-        entry = pdf.PdfArchive(args.db)
+        entry = pdf.open_archive(args.db)
+        atoms = entry.get_molecule().get_atom_list()
+        for atom in atoms:
+            if atom.symbol != 'X':
+                atomlist.append(atom)
     elif args.param:
         pdfparam = pdf.load_pdfparam(args.param)
         atoms = pdfparam.molecule.get_atom_list()
@@ -238,7 +245,7 @@ def main():
         tmp.load(design_matrix_path)
         X = tmp.get_general_matrix()
     else:
-        raise
+        raise ValueError("cannot load the file: {}".format(design_matrix_path))
     y = pdf.Vector()
     y.load(target_vector_path)
 

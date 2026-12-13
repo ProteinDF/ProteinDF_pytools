@@ -19,7 +19,7 @@ class ESP_charge(object):
 
     def _load_ESPs(self, mpac_path):
         print('load: {}'.format(mpac_path))
-        data = bridge.load_msgmpac(mpac_path)
+        data = bridge.load_msgpack(mpac_path)
         if data != None:
             grids = []
             for p in data['grids']:
@@ -134,7 +134,7 @@ class ElasticNet(object):
 
     def _fit_with_intercept(self, X, y):
         # to inprement
-        raise
+        raise NotImplementedError("fit with intercept is not implemented")
 
     def _soft_thresholding_operator(self, x, lambda_):
         if x > 0 and lambda_ < abs(x):
@@ -251,11 +251,14 @@ def main():
     parser = argparse.ArgumentParser(description='lasso')
 
     group = parser.add_mutually_exclusive_group(required=True)
-    group.add_argument('-d', '--db',
-                       nargs='?',
-                       action='store',
-                       const='pdfresults.db',
-                       help='ProteinDF results file')
+    group.add_argument(
+        "-d",
+        "--db",
+        nargs="?",
+        action="store",
+        const="pdfresults.h5",
+        help="ProteinDF results file (.h5 は HDF5、それ以外は SQLite(従来))",
+    )
     group.add_argument('-p', '--param',
                        nargs='?',
                        action='store',
@@ -322,7 +325,11 @@ def main():
 
     atomlist = []
     if args.db:
-        entry = pdf.PdfArchive(args.db)
+        entry = pdf.open_archive(args.db)
+        atoms = entry.get_molecule().get_atom_list()
+        for atom in atoms:
+            if atom.symbol != 'X':
+                atomlist.append(atom)
     elif args.param:
         pdfparam = pdf.load_pdfparam(args.param)
         atoms = pdfparam.molecule.get_atom_list()
@@ -340,7 +347,7 @@ def main():
         tmp.load(design_matrix_path)
         X = tmp.get_general_matrix()
     else:
-        raise
+        raise ValueError("cannot load the file: {}".format(design_matrix_path))
     y = pdf.Vector()
     y.load(target_vector_path)
 

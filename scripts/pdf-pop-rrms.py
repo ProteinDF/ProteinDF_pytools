@@ -9,7 +9,7 @@ import math
 import copy
 
 import proteindf_bridge as bridge
-import proteindf_pytools as pdf
+import proteindf_tools as pdf
 
 
 def load_charges(csv_path):
@@ -27,7 +27,7 @@ def load_charges(csv_path):
 
 def load_ESPs(mpac_path):
     # print('load: {}'.format(mpac_path))
-    data = bridge.load(mpac_path)
+    data = bridge.load_msgpack(mpac_path)
     if data != None:
         grids = []
         for p in data['grids']:
@@ -79,11 +79,14 @@ def main():
     parser = argparse.ArgumentParser(description='calc rrms')
 
     group = parser.add_mutually_exclusive_group(required=True)
-    group.add_argument('-d', '--db',
-                       nargs='?',
-                       action='store',
-                       const='pdfresults.db',
-                       help='ProteinDF results file')
+    group.add_argument(
+        "-d",
+        "--db",
+        nargs="?",
+        action="store",
+        const="pdfresults.h5",
+        help="ProteinDF results file (.h5 は HDF5、それ以外は SQLite(従来))",
+    )
     group.add_argument('-p', '--param',
                        nargs='?',
                        action='store',
@@ -118,7 +121,11 @@ def main():
     # setup atom list
     atomlist = []
     if args.db:
-        entry = pdf.PdfArchive(args.db)
+        entry = pdf.open_archive(args.db)
+        atoms = entry.get_molecule().get_atom_list()
+        for atom in atoms:
+            if atom.symbol != 'X':
+                atomlist.append(atom)
     elif args.param:
         pdfparam = pdf.load_pdfparam(args.param)
         atoms = pdfparam.molecule.get_atom_list()

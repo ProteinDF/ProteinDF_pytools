@@ -11,6 +11,8 @@ import sys
 import os
 import pickle
 import copy
+import math
+import re
 
 import logging
 logger = logging.getLogger(__name__)
@@ -64,8 +66,19 @@ class PdfParamObject(object):
         elif self.method == "uks":
             run_types = ["uks_alpha", "uks_beta"]
         elif self.method == "roks":
-            run_types = ["roks_close", "roks_open"]
+            run_types = ["roks_closed", "roks_open"]
         return run_types
+
+    def orbital_run_types(self):
+        """ """
+        orbital_run_types = []
+        if self.method == "rks":
+            orbital_run_types = ["rks"]
+        elif self.method == "uks":
+            orbital_run_types = ["uks_alpha", "uks_beta"]
+        elif self.method == "roks":
+            orbital_run_types = ["roks"]
+        return orbital_run_types
 
     # step_control
 
@@ -246,7 +259,7 @@ class PdfParamObject(object):
 
     # scf_acceleration/anderson/damping_factor
     def _get_scf_acceleration_anderson_damping_factor(self):
-        return self._data["scf_acceleration_anderson_damping_factor"]
+        return self._data.get("scf_acceleration_anderson_damping_factor", None)
 
     def _set_scf_acceleration_anderson_damping_factor(self, value):
         if value != None:
@@ -516,16 +529,15 @@ class PdfParamObject(object):
         return bridge.StrUtils.str_to_bool(self._data.get("level_shift", False))
 
     def _set_level_shift(self, value):
-        value = value.to_upper()
         v = False
-        if value == "YES" or value == "TRUE" or value == 1:
+        if str(value).upper() in ("YES", "TRUE", "1"):
             v = True
         self._data["level_shift"] = v
 
     level_shift = property(_get_level_shift, _set_level_shift)
 
     def _get_level_shift_start_iteration(self):
-        return self._data.get("level_shift_start_iterartion", 1)
+        return self._data.get("level_shift_start_iteration", 1)
 
     def _set_level_shift_start_iteration(self, value):
         self._data["level_shift_start_iteration"] = int(value)
@@ -545,14 +557,15 @@ class PdfParamObject(object):
     )
 
     # SCF converged
-    @property
-    def scf_converged(self):
+    def _get_scf_converged(self):
         self._data.setdefault("control", {})
         return self._data["control"].get("scf_converged", False)
 
     def _set_scf_converged(self, yn):
         self._data.setdefault("control", {})
         self._data["control"]["scf_converged"] = bool(yn)
+
+    scf_converged = property(_get_scf_converged, _set_scf_converged)
 
     # molecule
     def _get_molecule(self):
@@ -691,7 +704,7 @@ class PdfParamObject(object):
                 self._data[key][atom_label] = bs
             else:
                 print("unknown key: {}".format(key))
-                raise
+                raise ValueError("unknown key: {}".format(key))
 
         elif isinstance(basisset, BasisSet) == True:
             self._data[key][atom_label] = basisset
@@ -741,9 +754,7 @@ class PdfParamObject(object):
         answer = self._data.get("lo/satisfied", False)
 
         if not isinstance(answer, bool):
-            answer = str(answer).upper()
-        else:
-            answer = answer == "YES"
+            answer = str(answer).upper() == "YES"
             self._data["lo/satisfied"] = answer
         return answer
 
@@ -810,7 +821,7 @@ class PdfParamObject(object):
             output += "    method/rks/electrons = %d\n" % (self.num_of_electrons)
             output += "    method/rks/occlevel = %s\n" % (self.occupation_level)
         else:
-            raise
+            raise NotImplementedError("method not supported: {}".format(self.method))
         output += "    max_iteration = {0}\n".format(self.max_iterations)
         if self.orbital_independence_threshold != None:
             output += "    orbital_independence_threshold  = {0}\n".format(
@@ -909,7 +920,7 @@ class PdfParamObject(object):
     def _get_input_geometry(self, atom_group=None):
         output = ""
         if atom_group == None:
-            output += self._get_geometry_input(self.molecule)
+            output += self._get_input_geometry(self.molecule)
         else:
             for key, group in atom_group.groups():
                 output_sub = self._get_input_geometry(group)
@@ -919,12 +930,8 @@ class PdfParamObject(object):
             for key, atom in atom_group.atoms():
                 label = ""
                 if len(atom.label) > 0:
-                    label = "@{}".format(label)
-                    label = re.sub("\s+", "_", label)
-
-                charge = ""
-                if abs(atom.charge) > 1.0e-5:
-                    charge = str(atom.charge)
+                    label = "@{}".format(atom.label)
+                    label = re.sub(r"\s+", "_", label)
 
                 atom_symbol = atom.symbol
                 if atom_symbol != "X":
@@ -944,7 +951,7 @@ class PdfParamObject(object):
                         x=atom.xyz.x,
                         y=atom.xyz.y,
                         z=atom.xyz.z,
-                        charge=charge,
+                        charge=str(atom.charge),
                         path=atom.path,
                         name=atom.name,
                     )
@@ -995,7 +1002,7 @@ class PdfParamObject(object):
 
                     atom_kind = atom_symbol
                     if len(atom_label) != 0:
-                        atom_kind = "%s@%s" % (atom_symbol, label)
+                        atom_kind = "%s@%s" % (atom_symbol, atom_label)
                     answer.add(atom_kind)
         return answer
 
@@ -1088,6 +1095,21 @@ class PdfParamObject(object):
 
         filename = self._get_file_base_name("Ppq_matrix")
         filename = filename.replace("%s", "{}{}".format(runtype, itr))
+        return os.path.join(self.work_path, filename)
+
+    def get_input_density_matrix_path(self, run_type="rks", iteration=-1, **kwargs):
+        """
+        return input density matrix path
+        """
+        runtype = kwargs.get("runtype", run_type)
+        itr = kwargs.get("itr", iteration)
+        if itr == -1:
+            itr = self.iterations
+
+        filename = self._get_file_base_name("Ppq_matrix")
+        if len(filename) == 0:
+            return ""
+        filename = "~" + filename.replace("%s", "{}{}".format(runtype, itr))
         return os.path.join(self.work_path, filename)
 
     def get_clo_mat_path(self, runtype="rks", itr=-1):
@@ -1348,11 +1370,11 @@ class PdfParamObject(object):
                 self.set_gradient(atom_index, gradient[0], gradient[1], gradient[2])
             del odict["gradient"]
         elif "force" in odict:
-            logger.warning('parameter "force" is ABSOLUTE.')
-            gradient_dat = odict.get("force")
-            for atom_index in range(len(gradient_dat)):
-                gradient = gradient_dat[atom_index]
-                self.set_gradient(atom_index, gradient[0], gradient[1], gradient[2])
+            logger.debug('"force" is read as -force (gradient = -force)')
+            force_dat = odict.get("force")
+            for atom_index in range(len(force_dat)):
+                force = force_dat[atom_index]
+                self.set_gradient(atom_index, -force[0], -force[1], -force[2])
             del odict["force"]
 
         # merge the unspecified parts
@@ -1403,7 +1425,8 @@ class PdfParamObject(object):
             return raw_data
 
         odict["coordinates"] = get_coordinates(self.molecule)
-        del odict["molecule"]
+        if "molecule" in odict:
+            del odict["molecule"]
 
         return odict
 
@@ -1443,7 +1466,9 @@ class PdfParamObject(object):
         answer = answer & self.compare_energy(other)
 
         # check Total Energy
-        iterations = max(self.iterations, other.iterations)
+        itr_self = 0 if self.iterations is None else self.iterations
+        itr_other = 0 if other.iterations is None else other.iterations
+        iterations = max(itr_self, itr_other)
         for itr in range(1, iterations + 1):
             TE1 = self.get_total_energy(itr)
             TE2 = other.get_total_energy(itr)
@@ -1457,11 +1482,15 @@ class PdfParamObject(object):
             v = abs(val1 - val2)
             answer = v < threshold
         elif isinstance(val1, list) and isinstance(val2, list):
-            if len(val1) == len(val2):
+            if len(val1) != len(val2):
+                answer = False
+            else:
+                answer = True
                 for i in range(len(val1)):
-                    answer = answer ^ self._check(
+                    elem_ok = self._check(
                         val1[i], val2[i], "{0}[{1}]".format(msg, i), threshold
                     )
+                    answer = answer and elem_ok
         else:
             answer = val1 == val2
 
@@ -1494,8 +1523,10 @@ class PdfParamObject(object):
     def compare_energy(self, rhs, threshold=error_threshold):
         answer = True
 
-        TE_self = self.get_total_energy(self.iterations)
-        TE_other = rhs.get_total_energy(rhs.iterations)
+        itr_self = 0 if self.iterations is None else self.iterations
+        itr_other = 0 if rhs.iterations is None else rhs.iterations
+        TE_self = self.get_total_energy(itr_self)
+        TE_other = rhs.get_total_energy(itr_other)
         answer = answer & self._check(TE_self, TE_other, "TE", threshold)
 
         return answer
@@ -1506,24 +1537,13 @@ class PdfParamObject(object):
         answer = answer & self._check(
             self.num_of_atoms, rhs.num_of_atoms, "num of atoms"
         )
-        num_of_atoms = self.num_of_atoms
+        if not answer or self.num_of_atoms is None:
+            return answer
 
-        itr1 = self.iterations
-        itr2 = rhs.iterations
-        pop1 = self.get_population("mulliken", itr1)
-        pop2 = rhs.get_population("mulliken", itr2)
-
-        if isinstance(pop1, bridge.Matrix):
-            if isinstance(pop2, bridge.Matrix):
-                answer = answer & self._check(pop1.rows, pop2.rows, "pop rows")
-                answer = answer & self._check(pop1.cols, pop2.cols, "pop cols")
-                answer = answer & self._check(pop1, pop2, "pop matrix")
-            else:
-                logger.warning("type mismatch(rhs): POP not found")
-                answer = False
-        else:
-            logger.warning("type mismatch(lhs): POP not found")
-            answer = False
+        for atom_index in range(self.num_of_atoms):
+            pop1 = self.get_mulliken_atom_population(atom_index)
+            pop2 = rhs.get_mulliken_atom_population(atom_index)
+            answer = answer & self._check(pop1, pop2, "pop[%d]" % atom_index)
 
         return answer
 

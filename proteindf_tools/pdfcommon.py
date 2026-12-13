@@ -21,6 +21,7 @@
 
 from .process import Process
 from .pdfparam import PdfParam
+from .basis2 import Basis2
 
 import proteindf_bridge as bridge
 
@@ -150,7 +151,9 @@ def run_pdf(subcmd):
         sys.stderr.write("return code = {}".format(return_code))
         logger.critical("Failed to execute command: %s" % cmd)
         logger.critical("return code = {}".format(return_code))
-        raise
+        raise RuntimeError(
+            "Failed to execute command: {} (return code={})".format(cmd, return_code)
+        )
 
 
 def mpac2py(path):
@@ -179,3 +182,19 @@ def save_pdfparam(pdfparam_data, pdfparam_path):
     assert isinstance(pdfparam_path, str)
     raw_data = pdfparam_data.get_raw_data()
     bridge.save_msgpack(raw_data, pdfparam_path)
+
+
+def open_archive(path):
+    """Open an archive file (.h5/.hdf5 as PdfParam_H5, otherwise error)."""
+    path_str = os.fspath(path)
+    ext = os.path.splitext(path_str)[1].lower()
+    if ext in (".h5", ".hdf5"):
+        from .pdfparam_hdf5 import PdfParam_H5
+
+        entry = PdfParam_H5()
+        entry.open(path_str)
+        return entry
+    else:
+        raise ValueError(
+            f"SQLite 形式は廃止されました。pdf-archive-h5.py で pdfresults.h5 を作り直してください: {path_str}"
+        )

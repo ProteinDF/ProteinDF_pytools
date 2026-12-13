@@ -33,8 +33,7 @@ from .qmsim import QmSim
 
 from .pdfcommon import *
 
-from .pdfarchive_sqlite3 import PdfArchive_Sqlite3
-from .report import PdfReport
+from .report import PdfReport, save_report_yaml
 from .pdfgraph import *
 
 from .pdfparam import PdfParam
@@ -48,13 +47,12 @@ from .basis2 import Basis2
 
 from .pdfmath import Math
 
-from .poputils import PopUtils, PopEspUtils
+from .poputils import PopUtils, PopEspUtils, compute_mulliken_pop, parse_mulliken_pop
 
 from .pdfsim import PdfSim
 
 
 __all__ = [
-    'PdfArchive',
     'QmSim',
     'PdfParam',
     'GaussianParam',
@@ -63,6 +61,6 @@ __all__ = [
     'Basis2',
     'Vector',
     'Matrix', 'SymmetricMatrix',
-    'PopUtils', 'PopEspUtils',
+    'PopUtils', 'PopEspUtils', 'compute_mulliken_pop', 'parse_mulliken_pop',
     'PdfSim'
 ]
