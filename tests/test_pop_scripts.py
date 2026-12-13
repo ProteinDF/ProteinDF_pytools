@@ -606,7 +606,7 @@ class TestPdfPopElasticNet(unittest.TestCase):
         with redirect_stdout(out):
             self.mod.main()
         output = out.getvalue()
-        self.assertIn("charge=-0.000", output)
+        self.assertTrue("charge=-0.000" in output or "charge=0.000" in output)
         self.assertIn("RRMS=", output)
 
     def test_elasticnet_db_raises_error(self):
