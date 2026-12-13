@@ -3,7 +3,6 @@
 
 import os
 import argparse
-import json
 import subprocess
 import tempfile
 import warnings
@@ -156,12 +155,6 @@ def make_pop_diff_plot_data(
             }
         ],
     }
-
-
-def save_pop_diff_json(plot_data, output_path):
-    with open(output_path, "w", encoding="utf-8") as f:
-        json.dump(plot_data, f, indent=2, ensure_ascii=False)
-        f.write("\n")
 
 
 def _prepare_plot_data_for_yaml(plot_data):
@@ -335,10 +328,6 @@ def main():
                         nargs=1,
                         default=['pop.png'],
                         help='output graph path')
-    parser.add_argument('--json',
-                        nargs=1,
-                        default=None,
-                        help='output json path')
     parser.add_argument('--yaml',
                         nargs=1,
                         default=None,
@@ -352,15 +341,12 @@ def main():
     verbose = args.verbose
     pdfparam_h5_path = args.h5
     output_path = args.output[0]
-    json_path = args.json[0] if args.json else None
     yaml_path = args.yaml[0] if args.yaml else None
 
     #
     if verbose:
         print("H5 path: {}".format(pdfparam_h5_path))
         print("output path: {}".format(output_path))
-        if json_path:
-            print("json path: {}".format(json_path))
         if yaml_path:
             print("yaml path: {}".format(yaml_path))
 
@@ -406,7 +392,7 @@ def main():
     if need_save_1:
         save_pop_to_h5(pdfparam, run_type, 1, pop_vtr2, is_writable)
 
-    if json_path or yaml_path:
+    if yaml_path:
         elements = get_atom_elements(pdfparam)
         plot_data = make_pop_diff_plot_data(
             pdfparam_h5_path,
@@ -417,10 +403,7 @@ def main():
             run_type=run_type,
             reference_iteration=1,
         )
-        if json_path:
-            save_pop_diff_json(plot_data, json_path)
-        if yaml_path:
-            save_pop_diff_yaml(plot_data, yaml_path)
+        save_pop_diff_yaml(plot_data, yaml_path)
 
         with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as tmp:
             tmp_path = tmp.name
