@@ -184,6 +184,19 @@ def save_pdfparam(pdfparam_data, pdfparam_path):
     bridge.save_msgpack(raw_data, pdfparam_path)
 
 
+class ArchiveFormatError(ValueError):
+    """Raised when an unsupported archive format is passed to open_archive."""
+
+
+def run_cli(main):
+    """Run a CLI main function and exit cleanly on ArchiveFormatError."""
+    try:
+        main()
+    except ArchiveFormatError as err:
+        print(err, file=sys.stderr)
+        sys.exit(1)
+
+
 def open_archive(path):
     """Open an archive file (.h5/.hdf5 as PdfParam_H5, otherwise error)."""
     path_str = os.fspath(path)
@@ -195,6 +208,6 @@ def open_archive(path):
         entry.open(path_str)
         return entry
     else:
-        raise ValueError(
+        raise ArchiveFormatError(
             f"SQLite 形式は廃止されました。pdf-archive-h5.py で pdfresults.h5 を作り直してください: {path_str}"
         )

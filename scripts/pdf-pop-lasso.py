@@ -392,4 +392,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    pdf.run_cli(main)

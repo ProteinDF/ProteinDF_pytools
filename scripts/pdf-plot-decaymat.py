@@ -256,4 +256,4 @@ def dist_vs_matvalue(orb_info, distance_mat, mat, path, verbose=False):
 
 
 if __name__ == '__main__':
-    main()
+    pdf.run_cli(main)

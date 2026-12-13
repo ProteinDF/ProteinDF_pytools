@@ -588,3 +588,23 @@ class TestH5DashDBasic(unittest.TestCase):
             mod.main()
         self.assertIn("O", out.getvalue())
         self.assertIn("H", out.getvalue())
+
+    def test_cli_db_error_without_traceback(self):
+        """CLI exits with code 1 and prints deprecation message without traceback on .db."""
+        script_path = os.path.join(SCRIPTS_DIR, "pdf-info-geom.py")
+        db_path = os.path.join(self.tmpdir.name, "x.db")
+        env = dict(os.environ)
+        top_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        if "PYTHONPATH" in env:
+            env["PYTHONPATH"] = f"{top_dir}{os.pathsep}{env['PYTHONPATH']}"
+        else:
+            env["PYTHONPATH"] = top_dir
+        proc = subprocess.run(
+            [sys.executable, script_path, "-d", db_path],
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("廃止", proc.stderr)
+        self.assertNotIn("Traceback", proc.stderr)
