@@ -258,4 +258,4 @@ def plot_elevel_single(data_path, itr, HOMO_level, output_path):
 
 
 if __name__ == '__main__':
-    main()
+    pdf.run_cli(main)

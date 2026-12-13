@@ -162,4 +162,4 @@ if __name__ == '__main__':
     if os.path.exists("config.ini"):
         logging.config.fileConfig("config.ini",
                                   disable_existing_loggers=False)
-    main()
+    pdf.run_cli(main)
