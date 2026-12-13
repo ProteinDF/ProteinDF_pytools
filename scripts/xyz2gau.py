@@ -3,6 +3,7 @@
 
 import sys
 import argparse
+import logging
 from jinja2 import Environment, FileSystemLoader
 
 import pdfbridge as bridge
@@ -78,7 +79,8 @@ def main():
     env = Environment(loader=FileSystemLoader('./', encoding='utf8'))
     tpl = env.from_string(templ_str)
     if len(templ_path) > 0:
-        tpl = env.get_template(templ_path)
+        with open(templ_path, encoding='utf8') as f:
+            tpl = env.from_string(f.read())
     
 
     input_content = tpl.render(atomlist=atomlist)
