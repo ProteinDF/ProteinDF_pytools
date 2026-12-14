@@ -292,7 +292,7 @@ class TestArchiveScripts(unittest.TestCase):
     def test_pdf_archive_h5_level_standard(self):
         basic = self._archive_keys("basic")
         keys = self._archive_keys("standard")
-        self.assertEqual(keys - basic, {"P_in/rks_1", "gradient"})
+        self.assertEqual(keys - basic, {"P_in/rks_1", "gradient", "pop/mulliken/rks_2"})
         self.assertTrue(basic <= keys)
         self.assertNotIn("P/rks_1", keys)
 
@@ -306,15 +306,14 @@ class TestArchiveScripts(unittest.TestCase):
                 self.assertIn("%s/rks_%d" % (name, itr), keys)
         self.assertIn("P_in/rks_1", keys)
         self.assertIn("gradient", keys)
-        self.assertFalse([k for k in keys if k.startswith("pop/")])
+        self.assertEqual([k for k in keys if k.startswith("pop/")], ["pop/mulliken/rks_2"])
 
     def test_pdf_archive_h5_level_debug(self):
         full = self._archive_keys("full")
         keys = self._archive_keys("debug")
         self.assertTrue(full <= keys)
-        self.assertEqual(
-            {k for k in keys - full}, {"pop/mulliken/rks_1", "pop/mulliken/rks_2"}
-        )
+        self.assertEqual({k for k in keys - full}, {"pop/mulliken/rks_1"})
+        self.assertIn("pop/mulliken/rks_2", keys)
 
     def test_pdf_archive_h5_level_pop_basic(self):
         keys = self._archive_keys("basic", with_pop=True)
@@ -329,17 +328,17 @@ class TestArchiveScripts(unittest.TestCase):
         with self.assertRaises(SystemExit):
             mod.main()
 
-    def test_pdf_archive_h5_pop_mulliken_default_no_pop(self):
-        """pdf-archive-h5.py does not calculate or archive Mulliken population by default."""
+    def test_pdf_archive_h5_pop_mulliken_basic_no_pop(self):
+        """pdf-archive-h5.py -l basic does not calculate Mulliken population without --pop."""
         param = _create_sample_param(work_path=self.tmpdir.name, iterations=2)
         _create_synthetic_files(param)
 
-        mpac_path = os.path.join(self.tmpdir.name, "pop_default.mpac")
+        mpac_path = os.path.join(self.tmpdir.name, "pop_basic.mpac")
         pdf.save_pdfparam(param, mpac_path)
 
-        h5_path = os.path.join(self.tmpdir.name, "pop_default.h5")
+        h5_path = os.path.join(self.tmpdir.name, "pop_basic.h5")
         mod = _load_script("pdf-archive-h5.py")
-        sys.argv = ["pdf-archive-h5.py", "-p", mpac_path, "-o", h5_path]
+        sys.argv = ["pdf-archive-h5.py", "-p", mpac_path, "-o", h5_path, "-l", "basic"]
 
         with mock.patch.object(mod.subprocess, "run") as mock_run:
             mod.main()
@@ -350,6 +349,47 @@ class TestArchiveScripts(unittest.TestCase):
         h5.open(h5_path)
         self.assertIsNone(h5.get_pop_mulliken_atom("rks", 1))
         self.assertIsNone(h5.get_pop_mulliken_atom("rks", 2))
+        h5._close()
+
+    def test_pdf_archive_h5_pop_mulliken_standard(self):
+        """pdf-archive-h5.py at standard level saves Mulliken pop without --pop."""
+        import h5py
+
+        param = _create_sample_param(work_path=self.tmpdir.name, iterations=2)
+        _create_synthetic_files(param)
+
+        mpac_path = os.path.join(self.tmpdir.name, "pop_standard.mpac")
+        pdf.save_pdfparam(param, mpac_path)
+
+        h5_path = os.path.join(self.tmpdir.name, "pop_standard.h5")
+        mod = _load_script("pdf-archive-h5.py")
+        sys.argv = ["pdf-archive-h5.py", "-p", mpac_path, "-o", h5_path, "-l", "standard"]
+
+        dummy_output = (
+            " Gross atom population\n"
+            "  index Atom    gross         net\n"
+            "      0   H       0.800000     0.200000\n"
+        )
+        with mock.patch.object(
+            mod.subprocess,
+            "run",
+            return_value=mock.Mock(returncode=0, stdout=dummy_output, stderr=""),
+        ) as mock_run:
+            mod.main()
+            self.assertEqual(mock_run.call_count, 1)
+
+        self.assertTrue(os.path.exists(h5_path))
+        with h5py.File(h5_path, "r") as h5_raw:
+            self.assertNotIn("pop/mulliken/rks_1", h5_raw)
+            self.assertIn("pop/mulliken/rks_2", h5_raw)
+
+        h5 = PdfParam_H5()
+        h5.open(h5_path)
+        self.assertIsNone(h5.get_pop_mulliken_atom("rks", 1))
+        pop_loaded2 = h5.get_pop_mulliken_atom("rks", 2)
+        self.assertIsInstance(pop_loaded2, Vector)
+        self.assertEqual(len(pop_loaded2), 1)
+        self.assertAlmostEqual(pop_loaded2[0], 0.20)
         h5._close()
 
     def test_pdf_archive_h5_pop_mulliken_converged(self):

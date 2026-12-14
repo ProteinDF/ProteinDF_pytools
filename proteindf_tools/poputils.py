@@ -6,6 +6,7 @@ import os
 import subprocess
 import tempfile
 
+from .matrix import SymmetricMatrix
 from .pdfcommon import load_pdfparam, open_archive, save_pdfparam
 from .vector import Vector
 import proteindf_bridge as bridge
@@ -121,6 +122,97 @@ def compute_mulliken_pop(pdfparam, P, S):
         if pop is None:
             raise RuntimeError("failed to parse Mulliken population from pop-mulliken output")
         return pop
+
+
+def _pop_mulliken_iteration(pdfparam, iteration=None):
+    """Return the SCF iteration index for Mulliken population, or None if unavailable."""
+    if pdfparam.iterations <= 0:
+        logger.debug("Since the SCF iteration == 0, the charge calculation is not performed.")
+        return None
+
+    if iteration is None:
+        last_itr = pdfparam.iterations if pdfparam.scf_converged else pdfparam.iterations - 1
+    else:
+        last_itr = iteration
+    if last_itr <= 0:
+        return None
+    return last_itr
+
+
+def _load_density_matrix(pdfparam, run_type, itr):
+    """Load density matrix P for (run_type, itr), returning None with warning on failure."""
+    # P of this iteration may not be archived at the selected level
+    P = SymmetricMatrix()
+    if not P.load(pdfparam.get_density_matrix_path(run_type, itr)):
+        logger.warning("failed to load P (%s, itr %d) for Mulliken population" % (run_type, itr))
+        return None
+    return P
+
+
+def _load_s_matrix(entry, h5grp=None):
+    """Load overlap matrix S from archive entry, returning None with warning on failure."""
+    try:
+        S = entry.get_s_matrix() if h5grp is None else entry.get_s_matrix(h5grp=h5grp)
+    except (AttributeError, KeyError):
+        S = None
+    if S is None:
+        logger.warning("failed to load S from archive for Mulliken population")
+        return None
+    return S
+
+
+def _save_pop_mulliken(entry, run_type, itr, P, S, h5grp=None):
+    """Compute Mulliken population and save it into entry (warning on failure)."""
+    logger.info("calculate pop(Mulliken) data for iteration %d ..." % itr)
+    try:
+        pop = compute_mulliken_pop(entry, P, S)
+    except Exception as e:
+        logger.warning("failed to run pop-mulliken for iteration %d: %s" % (itr, e))
+        return
+
+    if h5grp is None:
+        entry.save_pop_mulliken_atom(run_type, itr, pop)
+    else:
+        entry.save_pop_mulliken_atom(run_type, itr, pop, h5grp=h5grp)
+
+
+def archive_pop_mulliken(pdfparam, run_type, entry, iteration=None, h5grp=None):
+    """Compute and archive Mulliken population for run_type at the selected iteration."""
+    last_itr = _pop_mulliken_iteration(pdfparam, iteration)
+    if last_itr is None:
+        return
+
+    S = _load_s_matrix(entry, h5grp=h5grp)
+    if S is None:
+        return
+
+    P = _load_density_matrix(pdfparam, run_type, last_itr)
+    if P is None:
+        return
+    _save_pop_mulliken(entry, run_type, last_itr, P, S, h5grp=h5grp)
+
+
+def archive_pop_mulliken_total(pdfparam, entry, iteration=None, h5grp=None):
+    """Save Mulliken population of the total density (UKS: Pa + Pb, ROKS: Pc + Po)."""
+    total_run_type = pdfparam.method
+    spin_run_types = TOTAL_DENSITY_RUN_TYPES.get(total_run_type)
+    if spin_run_types is None:
+        return
+
+    last_itr = _pop_mulliken_iteration(pdfparam, iteration)
+    if last_itr is None:
+        return
+
+    S = _load_s_matrix(entry, h5grp=h5grp)
+    if S is None:
+        return
+
+    Ps = [_load_density_matrix(pdfparam, rt, last_itr) for rt in spin_run_types]
+    if any(P is None for P in Ps):
+        return
+    _save_pop_mulliken(
+        entry, total_run_type, last_itr, sum_density_matrices(Ps), S, h5grp=h5grp
+    )
 
 
 class PopUtils(object):
