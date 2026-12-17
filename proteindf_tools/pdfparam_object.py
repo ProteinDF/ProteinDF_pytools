@@ -767,6 +767,12 @@ class PdfParamObject(object):
 
     # gradient =================================================================
     def get_gradient(self, atom_index):
+        """
+        Return the energy gradient dE/dx for the atom as [gx, gy, gz].
+
+        The stored quantity is the energy gradient, not the force; it equals
+        minus the force. Return None if the gradient is unavailable.
+        """
         atom_index = int(atom_index)
         assert 0 <= atom_index < self.num_of_atoms
 
@@ -780,6 +786,12 @@ class PdfParamObject(object):
         return gradient
 
     def set_gradient(self, atom_index, fx, fy, fz):
+        """
+        Set the energy gradient dE/dx for the atom as [gx, gy, gz].
+
+        The stored quantity is the energy gradient, not the force; it equals
+        minus the force.
+        """
         atom_index = int(atom_index)
         fx = float(fx)
         fy = float(fy)
@@ -1370,7 +1382,8 @@ class PdfParamObject(object):
                 self.set_gradient(atom_index, gradient[0], gradient[1], gradient[2])
             del odict["gradient"]
         elif "force" in odict:
-            logger.debug('"force" is read as -force (gradient = -force)')
+            # The internal representation is unified to gradient; the mpac
+            # "force" key is converted with gradient = -force.
             force_dat = odict.get("force")
             for atom_index in range(len(force_dat)):
                 force = force_dat[atom_index]
